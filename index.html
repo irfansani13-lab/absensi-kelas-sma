@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sistem Absensi Real-Time SMA — Arsitektur Hybrid</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .tab-active { background-color: #1e40af; color: #ffffff; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* Pengaturan Cetak Resmi (@media print) */
+    @media print {
+      @page {
+        size: A4 landscape;
+        margin: 10mm 12mm;
+      }
+      body {
+        background: #ffffff !important;
+        color: #000000 !important;
+        font-family: "Times New Roman", Times, serif !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .no-print { display: none !important; }
+      #print-area {
+        display: block !important;
+        width: 100%;
+      }
+      table.print-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 9pt;
+      }
+      table.print-table th,
+      table.print-table td {
+        border: 1px solid #000000 !important;
+        padding: 2px 3px;
+        text-align: center;
+      }
+      table.print-table td.text-left-print {
+        text-align: left !important;
+        padding-left: 5px;
+      }
+      table.print-table th {
+        background-color: #e5e7eb !important;
+        font-weight: bold;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- TOP NAVBAR -->
+  <header class="bg-blue-900 text-white shadow-md sticky top-0 z-40 no-print">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <img id="nav-logo" src="https://upload.wikimedia.org/wikipedia/commons/9/9c/Logo_of_Ministry_of_Education_and_Culture_of_Republic_of_Indonesia.svg" alt="Logo Sekolah" class="w-10 h-10 rounded-lg bg-white p-1 object-contain" />
+        <div>
+          <h1 id="nav-school-name" class="font-bold text-base sm:text-lg leading-tight">SMA NEGERI UNGGULAN</h1>
+          <p class="text-xs text-blue-200 flex items-center gap-2">
+            <span id="nav-academic-year">Tahun Pelajaran 2026/2027</span>
+            <span>•</span>
+            <span id="connection-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/20 text-emerald-200">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Mode Demo Lokal
+            </span>
+          </p>
+        </div>
+      </div>
+
+      <!-- STATUS SESI & TOMBOL LOGIN/LOGOUT -->
+      <div class="flex items-center gap-2">
+        <span id="session-badge" class="hidden sm:inline-block text-xs bg-blue-800 border border-blue-700 px-3 py-1.5 rounded-lg font-medium">
+          Akses Publik: Orang Tua / Wali Murid
+        </span>
+        <button id="btn-open-login" onclick="openLoginModal()" class="bg-amber-400 hover:bg-amber-300 text-slate-900 font-semibold text-xs sm:text-sm px-3.5 py-2 rounded-lg shadow transition">
+          Login Petugas / Admin
+        </button>
+        <button id="btn-logout" onclick="logoutSession()" class="hidden bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs sm:text-sm px-3.5 py-2 rounded-lg shadow transition">
+          Keluar Sesi
+        </button>
+      </div>
+    </div>
+
+    <!-- NAVIGASI ROLE (Tampil sesuai role login) -->
+    <nav id="role-navbar" class="hidden bg-blue-950 border-t border-blue-800">
+      <div class="max-w-7xl mx-auto px-4 flex overflow-x-auto no-scrollbar gap-1 py-1.5 text-xs sm:text-sm font-medium">
+        <button data-tab="dashboard" onclick="switchTab('dashboard')" class="nav-tab tab-active px-3.5 py-2 rounded-md whitespace-nowrap transition">Dashboard</button>
+        <button data-tab="input" onclick="switchTab('input')" class="nav-tab text-blue-200 hover:bg-blue-800 px-3.5 py-2 rounded-md whitespace-nowrap transition">Input Absensi Kelas</button>
+        <button data-tab="rekap" onclick="switchTab('rekap')" class="nav-tab text-blue-200 hover:bg-blue-800 px-3.5 py-2 rounded-md whitespace-nowrap transition">Rekap & Ekspor Bulanan</button>
+        <button data-tab="siswa" onclick="switchTab('siswa')" class="nav-tab admin-only hidden text-blue-200 hover:bg-blue-800 px-3.5 py-2 rounded-md whitespace-nowrap transition">Manajemen Siswa</button>
+        <button data-tab="setting" onclick="switchTab('setting')" class="nav-tab admin-only hidden text-blue-200 hover:bg-blue-800 px-3.5 py-2 rounded-md whitespace-nowrap transition">Pengaturan & Sinkronisasi</button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- MAIN CONTAINER -->
+  <main class="max-w-7xl w-full mx-auto px-4 py-6 flex-1 no-print">
+
+    <!-- ========================================================= -->
+    <!-- VIEW 1: PORTAL ORANG TUA (TANPA LOGIN - READ ONLY KELAS)  -->
+    <!-- ========================================================= -->
+    <section id="view-parent" class="space-y-6">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-5">
+          <div>
+            <span class="inline-block text-xs font-semibold uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-1 rounded-md mb-1">Portal Pemantauan Orang Tua (Real-Time)</span>
+            <h2 class="text-xl sm:text-2xl font-bold text-slate-900">Cek Kehadiran Putra/Putri Anda</h2>
+            <p class="text-sm text-slate-500 mt-0.5">Pilih kelas untuk berlangganan pembaruan kehadiran langsung tanpa login.</p>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Pilih Kelas (34 Kelas)</label>
+              <select id="parent-class-select" onchange="onParentSelectClass()" class="w-full sm:w-52 bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-blue-600 outline-none"></select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Tanggal Pantauan</label>
+              <input type="date" id="parent-date-select" onchange="onParentSelectClass()" class="w-full sm:w-44 bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm font-medium text-slate-800 focus:ring-2 focus:ring-blue-600 outline-none" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Ringkasan Statistik Kelas Terpilih -->
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 my-5">
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+            <p class="text-xs text-slate-500 font-medium">Total Siswa</p>
+            <p id="p-stat-total" class="text-2xl font-extrabold text-slate-800 mt-1">0</p>
+          </div>
+          <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5">
+            <p class="text-xs text-emerald-700 font-medium">Hadir (H)</p>
+            <p id="p-stat-h" class="text-2xl font-extrabold text-emerald-700 mt-1">0</p>
+          </div>
+          <div class="bg-amber-50 border border-amber-200 rounded-xl p-3.5">
+            <p class="text-xs text-amber-700 font-medium">Sakit (S)</p>
+            <p id="p-stat-s" class="text-2xl font-extrabold text-amber-700 mt-1">0</p>
+          </div>
+          <div class="bg-sky-50 border border-sky-200 rounded-xl p-3.5">
+            <p class="text-xs text-sky-700 font-medium">Izin (I)</p>
+            <p id="p-stat-i" class="text-2xl font-extrabold text-sky-700 mt-1">0</p>
+          </div>
+          <div class="bg-rose-50 border border-rose-200 rounded-xl p-3.5 col-span-2 sm:col-span-1">
+            <p class="text-xs text-rose-700 font-medium">Alpha (A)</p>
+            <p id="p-stat-a" class="text-2xl font-extrabold text-rose-700 mt-1">0</p>
+          </div>
+        </div>
+
+        <!-- Filter Pencarian & Status -->
+        <div class="flex flex-col sm:flex-row gap-3 mb-4">
+          <input type="text" id="parent-search" oninput="renderParentTable()" placeholder="Cari nama atau NIS siswa..." class="flex-1 bg-white border border-slate-300 rounded-lg px-3.5 py-2 text-sm focus:ring-2 focus:ring-blue-600 outline-none" />
+          <select id="parent-status-filter" onchange="renderParentTable()" class="sm:w-48 bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-medium focus:ring-2 focus:ring-blue-600 outline-none">
+            <option value="ALL">Semua Status</option>
+            <option value="H">Hadir (H)</option>
+            <option value="S">Sakit (S)</option>
+            <option value="I">Izin (I)</option>
+            <option value="A">Alpha (A)</option>
+            <option value="BELUM">Belum Diabsen</option>
+          </select>
+        </div>
+
+        <!-- Tabel Live Absensi Orang Tua -->
+        <div class="overflow-x-auto border border-slate-200 rounded-xl">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-100 text-slate-700 text-xs uppercase font-bold border-b border-slate-200">
+              <tr>
+                <th class="px-4 py-3 w-12">No</th>
+                <th class="px-4 py-3 w-28">NIS</th>
+                <th class="px-4 py-3">Nama Peserta Didik</th>
+                <th class="px-4 py-3 w-36 text-center">Status</th>
+                <th class="px-4 py-3">Keterangan / Waktu Update</th>
+              </tr>
+            </thead>
+            <tbody id="parent-table-body" class="divide-y divide-slate-100 bg-white"></tbody>
+          </table>
+        </div>
+        <p id="parent-wali-info" class="text-xs text-slate-500 mt-3 text-right"></p>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 2: DASHBOARD (SEKRETARIS KELAS & ADMIN)              -->
+    <!-- ========================================================= -->
+    <section id="view-dashboard" class="hidden space-y-6">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 id="dash-title" class="text-xl sm:text-2xl font-bold text-slate-900">Dashboard Kehadiran</h2>
+          <p id="dash-subtitle" class="text-sm text-slate-500">Pemantauan operasional real-time</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <label class="text-xs font-semibold text-slate-600">Tanggal:</label>
+          <input type="date" id="dash-date" onchange="refreshDashboard()" class="bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-medium" />
+        </div>
+      </div>
+
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">Total Siswa Terpantau</p>
+          <p id="d-stat-total" class="text-2xl font-extrabold text-slate-900 mt-1">0</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl border-l-4 border-emerald-500 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">Hadir (H)</p>
+          <p id="d-stat-h" class="text-2xl font-extrabold text-emerald-600 mt-1">0</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl border-l-4 border-amber-500 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">Sakit (S)</p>
+          <p id="d-stat-s" class="text-2xl font-extrabold text-amber-600 mt-1">0</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl border-l-4 border-sky-500 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">Izin (I)</p>
+          <p id="d-stat-i" class="text-2xl font-extrabold text-sky-600 mt-1">0</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl border-l-4 border-rose-500 shadow-sm col-span-2 lg:col-span-1">
+          <p class="text-xs font-medium text-slate-500">Alpha (A)</p>
+          <p id="d-stat-a" class="text-2xl font-extrabold text-rose-600 mt-1">0</p>
+        </div>
+      </div>
+
+      <!-- Monitor 34 Kelas (Khusus Admin) / Ringkasan Kelas (Sekretaris) -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h3 id="dash-grid-title" class="font-bold text-slate-800">Status Input 34 Kelas Hari Ini</h3>
+          <span class="text-xs text-slate-500">Klik kartu kelas untuk membuka input/detail kelas</span>
+        </div>
+        <div id="dash-classes-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3"></div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 3: INPUT ABSENSI KELAS (SEKRETARIS & ADMIN)          -->
+    <!-- ========================================================= -->
+    <section id="view-input" class="hidden space-y-5">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+          <div>
+            <h2 class="text-xl font-bold text-slate-900">Input Absensi Harian Kelas</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Perubahan langsung tersimpan ke Firebase Realtime Database & dapat dipantau orang tua.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500">Kelas</label>
+              <select id="input-class-select" onchange="loadInputAttendanceForm()" class="bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-800"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500">Tanggal Absensi</label>
+              <input type="date" id="input-date-select" onchange="loadInputAttendanceForm()" class="bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm font-medium" />
+            </div>
+            <div class="pt-4">
+              <button onclick="markAllPresent()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-lg shadow-sm transition">
+                ✓ Tandai Semua Hadir
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto mt-4 border border-slate-200 rounded-xl">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-100 text-slate-700 text-xs uppercase font-bold border-b border-slate-200">
+              <tr>
+                <th class="px-3 py-3 w-12">No</th>
+                <th class="px-3 py-3 w-28">NIS</th>
+                <th class="px-3 py-3">Nama Peserta Didik</th>
+                <th class="px-3 py-3 text-center w-72">Status Kehadiran</th>
+                <th class="px-3 py-3">Keterangan Singkat</th>
+              </tr>
+            </thead>
+            <tbody id="input-table-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+
+        <div class="mt-5 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <p id="input-last-saved" class="text-xs text-slate-500"></p>
+          <button onclick="saveAttendanceBatch()" class="w-full sm:w-auto bg-blue-700 hover:bg-blue-800 text-white font-bold text-sm px-6 py-2.5 rounded-xl shadow transition">
+            Simpan Absensi ke Firebase
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 4: REKAP & EKSPOR BULANAN (MATRIKS 1-31 + S/I/A)     -->
+    <!-- ========================================================= -->
+    <section id="view-rekap" class="hidden space-y-5">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+        <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-slate-100 pb-4">
+          <div class="flex flex-wrap items-center gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Pilih Kelas</label>
+              <select id="rekap-class-select" onchange="renderMonthlyRecap()" class="bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-800"></select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Bulan & Tahun</label>
+              <input type="month" id="rekap-month-select" onchange="renderMonthlyRecap()" class="bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm font-medium" />
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button onclick="exportMonthlyCSV()" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold px-4 py-2 rounded-lg shadow-sm transition">
+              ⬇ Download Rekap (.CSV)
+            </button>
+            <button onclick="printOfficialRecap()" class="bg-slate-800 hover:bg-slate-900 text-white text-xs sm:text-sm font-semibold px-4 py-2 rounded-lg shadow-sm transition">
+              🖨 Cetak / Simpan PDF Resmi
+            </button>
+          </div>
+        </div>
+
+        <div class="mt-4 overflow-x-auto border border-slate-300 rounded-lg">
+          <table id="rekap-preview-table" class="w-full text-xs border-collapse">
+            <!-- Diisi dinamis oleh app.js -->
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 5: MANAJEMEN DATA SISWA (KHUSUS ADMIN)               -->
+    <!-- ========================================================= -->
+    <section id="view-siswa" class="hidden space-y-5">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+          <div>
+            <h2 class="text-xl font-bold text-slate-900">Manajemen Data Siswa per Kelas</h2>
+            <p class="text-xs text-slate-500">Tambah manual atau impor massal format CSV (`NIS,NISN,Nama,L/P`).</p>
+          </div>
+          <select id="siswa-class-select" onchange="renderStudentManagement()" class="bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-800"></select>
+        </div>
+
+        <!-- Form Tambah Siswa -->
+        <form onsubmit="addSingleStudent(event)" class="grid grid-cols-1 sm:grid-cols-5 gap-3 my-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
+          <input type="text" id="new-siswa-nis" required placeholder="NIS (Wajib)" class="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          <input type="text" id="new-siswa-nisn" placeholder="NISN" class="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          <input type="text" id="new-siswa-nama" required placeholder="Nama Lengkap Siswa" class="sm:col-span-2 bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          <div class="flex gap-2">
+            <select id="new-siswa-jk" class="bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-sm">
+              <option value="L">L</option>
+              <option value="P">P</option>
+            </select>
+            <button type="submit" class="flex-1 bg-blue-700 hover:bg-blue-800 text-white font-semibold text-sm px-3 py-2 rounded-lg">Tambah</button>
+          </div>
+        </form>
+
+        <!-- Impor Cepat CSV Text -->
+        <details class="mb-4 border border-slate-200 rounded-xl p-3 bg-slate-50/50">
+          <summary class="text-xs font-bold text-blue-800 cursor-pointer">+ Impor Massal Siswa (Paste CSV: NIS,NISN,Nama,L/P)</summary>
+          <div class="mt-3 space-y-2">
+            <textarea id="bulk-siswa-csv" rows="4" placeholder="26271001,0091234561,ADINDA PUTRI MAHARANI,P&#10;26271002,0091234562,BAGAS PRATAMA WIJAYA,L" class="w-full border border-slate-300 rounded-lg p-2.5 text-xs font-mono"></textarea>
+            <button onclick="importBulkStudents()" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold px-4 py-2 rounded-lg">Proses Impor Siswa</button>
+          </div>
+        </details>
+
+        <div class="overflow-x-auto border border-slate-200 rounded-xl">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-100 text-slate-700 text-xs uppercase font-bold border-b border-slate-200">
+              <tr>
+                <th class="px-4 py-3 w-12">No</th>
+                <th class="px-4 py-3 w-28">NIS</th>
+                <th class="px-4 py-3 w-32">NISN</th>
+                <th class="px-4 py-3">Nama Lengkap</th>
+                <th class="px-4 py-3 w-16 text-center">L/P</th>
+                <th class="px-4 py-3 w-24 text-center">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="siswa-table-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 6: PENGATURAN ADMIN (FIREBASE, 34 KELAS, SHEETS)     -->
+    <!-- ========================================================= -->
+    <section id="view-setting" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Identitas Sekolah & Kepala Sekolah -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+          <h3 class="font-bold text-lg text-slate-900 border-b pb-2">Identitas Sekolah & Laporan Resmi</h3>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Sekolah</label>
+            <input type="text" id="set-nama-sekolah" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Alamat Lengkap Sekolah (Kop Surat)</label>
+            <input type="text" id="set-alamat-sekolah" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Tahun Pelajaran</label>
+              <input type="text" id="set-tahun-ajaran" placeholder="2026/2027" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">PIN Login Admin Utama</label>
+              <input type="text" id="set-admin-pin" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Kepala Sekolah</label>
+              <input type="text" id="set-kepsek-nama" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">NIP Kepala Sekolah</label>
+              <input type="text" id="set-kepsek-nip" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Upload Logo Sekolah (PNG/JPG)</label>
+            <input type="file" accept="image/*" onchange="handleLogoUpload(event)" class="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-blue-50 file:text-blue-700 file:font-semibold" />
+          </div>
+          <button onclick="saveSchoolConfig()" class="bg-blue-700 hover:bg-blue-800 text-white font-semibold text-sm px-4 py-2 rounded-lg">
+            Simpan Identitas Sekolah
+          </button>
+        </div>
+
+        <!-- Konfigurasi Firebase Realtime Database -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+          <h3 class="font-bold text-lg text-slate-900 border-b pb-2">Koneksi Firebase Realtime Database</h3>
+          <p class="text-xs text-slate-500">Isi kredensial proyek Firebase Anda untuk mengaktifkan sinkronisasi multi-perangkat (34 Sekretaris & 1.000+ Orang Tua). Jika kosong, aplikasi berjalan pada mode fallback LocalStorage.</p>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Firebase API Key</label>
+            <input type="text" id="fb-api-key" placeholder="AIzaSy..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Firebase Database URL</label>
+            <input type="text" id="fb-db-url" placeholder="https://absensi-sma-default-rtdb.asia-southeast1.firebasedatabase.app" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Firebase Project ID</label>
+            <input type="text" id="fb-project-id" placeholder="absensi-sma-2026" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono" />
+          </div>
+          <div class="flex flex-wrap gap-2 pt-2">
+            <button onclick="saveFirebaseConfig()" class="bg-amber-500 hover:bg-amber-600 text-slate-900 font-bold text-sm px-4 py-2 rounded-lg">
+              Simpan & Hubungkan Firebase
+            </button>
+            <button onclick="pushSeedDataToFirebase()" class="bg-slate-800 hover:bg-slate-900 text-white font-semibold text-sm px-4 py-2 rounded-lg">
+              Inisialisasi 34 Kelas ke Firebase
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Manajemen 34 Kelas, PIN Sekretaris & ID Spreadsheet -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-3 mb-4">
+          <div>
+            <h3 class="font-bold text-lg text-slate-900">Konfigurasi 34 Kelas, PIN Sekretaris & Google Sheets</h3>
+            <p class="text-xs text-slate-500">Setiap kelas terhubung ke file Google Spreadsheet tersendiri melalui Google Apps Script (`Code.gs`).</p>
+          </div>
+          <button onclick="saveAllClassesConfig()" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm px-4 py-2 rounded-lg">
+            Simpan Semua Perubahan Kelas
+          </button>
+        </div>
+        <div class="overflow-x-auto border border-slate-200 rounded-xl max-h-[520px]">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-slate-100 text-slate-700 uppercase font-bold sticky top-0 border-b border-slate-200">
+              <tr>
+                <th class="px-3 py-3 w-12">No</th>
+                <th class="px-3 py-3 w-28">ID Kelas</th>
+                <th class="px-3 py-3 w-32">Nama Kelas</th>
+                <th class="px-3 py-3 w-48">Wali Kelas</th>
+                <th class="px-3 py-3 w-28">PIN Sekretaris</th>
+                <th class="px-3 py-3">Spreadsheet ID / URL Google Sheets</th>
+                <th class="px-3 py-3 w-32 text-center">Arsip Sheets</th>
+              </tr>
+            </thead>
+            <tbody id="setting-classes-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ========================================================= -->
+  <!-- AREA CETAK RESMI (@media print - FORMAT DAFTAR HADIR)      -->
+  <!-- ========================================================= -->
+  <section id="print-area" class="hidden">
+    <div style="display:flex; align-items:center; justify-content:space-between; border-bottom: 3px double #000; padding-bottom: 8px; margin-bottom: 10px;">
+      <img id="print-logo" src="" alt="Logo" style="width:65px; height:65px; object-fit:contain;" />
+      <div style="text-align:center; flex:1;">
+        <div style="font-size:12pt; font-weight:bold;">PEMERINTAH PROVINSI JAWA BARAT — DINAS PENDIDIKAN</div>
+        <div id="print-school-name" style="font-size:15pt; font-weight:bold; text-transform:uppercase;">SMA NEGERI UNGGULAN</div>
+        <div id="print-school-address" style="font-size:9.5pt;">Jl. Pendidikan Raya No. 1</div>
+      </div>
+      <div style="width:65px;"></div>
+    </div>
+
+    <div style="text-align:center; font-weight:bold; font-size:11.5pt; margin-bottom:8px;">
+      <div>DAFTAR HADIR PESERTA DIDIK</div>
+      <div id="print-academic-year">TAHUN PELAJARAN 2026/2027</div>
+    </div>
+
+    <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:10pt; margin-bottom:6px;">
+      <div id="print-class-label">KELAS : X-1</div>
+      <div id="print-month-label">BULAN : NOVEMBER 2026</div>
+    </div>
+
+    <table id="print-recap-table" class="print-table"></table>
+
+    <div style="display:flex; justify-content:space-between; margin-top:18px; font-size:10pt; padding: 0 30px;">
+      <div>
+        <div>Mengetahui,</div>
+        <div>Kepala Sekolah</div>
+        <div style="height:52px;"></div>
+        <div id="print-kepsek-name" style="font-weight:bold; text-decoration:underline;">Nama Kepala Sekolah</div>
+        <div id="print-kepsek-nip">NIP. -</div>
+      </div>
+      <div>
+        <div id="print-sign-date">Bekasi, November 2026</div>
+        <div>Wali Kelas <span id="print-wali-class"></span></div>
+        <div style="height:52px;"></div>
+        <div id="print-wali-name" style="font-weight:bold; text-decoration:underline;">Nama Wali Kelas</div>
+        <div>NIP. ........................................</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================================= -->
+  <!-- MODAL LOGIN (SEKRETARIS KELAS & ADMIN SEKOLAH)            -->
+  <!-- ========================================================= -->
+  <div id="login-modal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+      <div class="flex items-center justify-between border-b pb-3 mb-4">
+        <h3 class="font-bold text-lg text-slate-900">Login Petugas Absensi</h3>
+        <button onclick="closeLoginModal()" class="text-slate-400 hover:text-slate-700 font-bold text-lg">&times;</button>
+      </div>
+
+      <form onsubmit="handleLoginSubmit(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Pilih Peran (Role)</label>
+          <select id="login-role" onchange="toggleLoginRoleFields()" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold">
+            <option value="sekretaris">Sekretaris Kelas (Input Absensi Kelas)</option>
+            <option value="admin">Admin Sekolah / Kesiswaan (Full Access)</option>
+          </select>
+        </div>
+
+        <div id="login-class-wrapper">
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Pilih Kelas Anda</label>
+          <select id="login-class-select" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold"></select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Kode PIN Akses</label>
+          <input type="password" id="login-pin" required placeholder="Masukkan PIN..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono tracking-widest" />
+          <p class="text-[11px] text-slate-400 mt-1">Default Demo — Admin: <code class="text-slate-600 font-bold">ADMIN2026</code> | Sekretaris X-1: <code class="text-slate-600 font-bold">1001</code></p>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeLoginModal()" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg">Batal</button>
+          <button type="submit" class="bg-blue-700 hover:bg-blue-800 text-white font-semibold text-sm px-5 py-2 rounded-lg shadow">Masuk Sistem</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden bg-slate-900 text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-lg"></div>
+
+  <!-- Firebase Compat SDK v10 (Ringan & Mendukung Inisialisasi Dinamis dari UI) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
