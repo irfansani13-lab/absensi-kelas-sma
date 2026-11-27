@@ -73,7 +73,6 @@ function generateInitial34Classes() {
   const kelasObj = {};
   const siswaObj = {};
 
-  // Kelas X-A dan X-B serta X-3 s.d. X-12 (12 rombel kelas X)
   const kelasX = [
     { id: "X-A", nama: "X-A", pin: "1001" },
     { id: "X-B", nama: "X-B", pin: "1002" }
@@ -146,7 +145,6 @@ function loadLocalFallbackData() {
     saveLocalFallbackData();
   }
 
-  // Pastikan X-A selalu tersedia jika pengguna menggunakan ID kelas X-A
   if (!appState.daftar_kelas["X-A"]) {
     appState.daftar_kelas["X-A"] = {
       nama_kelas: "X-A",
@@ -188,7 +186,6 @@ function initFirebaseConnection() {
     isFirebaseConnected = true;
     updateConnectionBadge(true);
 
-    // Sinkronkan identitas sekolah & daftar kelas
     db.ref("config_sekolah").on("value", snap => {
       if (snap.exists()) {
         appState.config_sekolah = { ...appState.config_sekolah, ...snap.val() };
@@ -246,7 +243,7 @@ function subscribeToClassDate(kelasId, dateStr, onUpdateCallback) {
     return;
   }
 
-  const monthKey = dateStr.slice(0, 7); // YYYY-MM
+  const monthKey = dateStr.slice(0, 7);
 
   const siswaRef = db.ref(`siswa_kelas/${kelasId}`);
   const siswaCb = siswaRef.on("value", snap => {
@@ -665,38 +662,57 @@ function markAllPresent() {
   showToast("Semua siswa ditandai Hadir (H). Klik Simpan untuk mengirim.");
 }
 
-function saveAttendanceBatch() {
+async function saveAttendanceBatch() {
   const kelasId = currentSession.role === "sekretaris"
     ? currentSession.kelasId
     : document.getElementById("input-class-select").value;
   const dateStr = document.getElementById("input-date-select").value;
+
+  if (!kelasId || !dateStr || dateStr.length < 10) {
+    showToast("Pilih kelas dan tanggal absensi terlebih dahulu.");
+    return;
+  }
+
   const monthKey = dateStr.slice(0, 7);
-  const nowTime = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+  const nowTime = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) || "07:00";
 
   const payload = {};
   document.querySelectorAll("#input-table-body tr[data-nis]").forEach(row => {
-    const nis = row.dataset.nis;
-    const checked = row.querySelector(`input[name="st_${nis}"]:checked`);
-    const ket = document.getElementById(`ket_${nis}`).value.trim();
+    const nis = String(row.dataset.nis || "").replace(/[.#$\[\]/]/g, "");
+    if (!nis) return;
+
+    const checked = row.querySelector(`input[name="st_${row.dataset.nis}"]:checked`);
+    const statusVal = checked ? checked.value : "H";
+    const ketInput = document.getElementById(`ket_${row.dataset.nis}`);
+    const ketVal = ketInput ? ketInput.value.trim() : "";
+
     payload[nis] = {
-      status: checked ? checked.value : "H",
-      keterangan: ket,
+      status: ["H", "S", "I", "A"].includes(statusVal) ? statusVal : "H",
+      keterangan: ketVal,
       waktu_input: nowTime,
-      diinput_oleh: currentSession.role
+      diinput_oleh: currentSession.role || "petugas"
     };
   });
+
+  if (Object.keys(payload).length === 0) {
+    showToast("Tidak ada baris siswa yang dapat disimpan.");
+    return;
+  }
 
   if (!appState.absensi_kelas[kelasId]) appState.absensi_kelas[kelasId] = {};
   if (!appState.absensi_kelas[kelasId][monthKey]) appState.absensi_kelas[kelasId][monthKey] = {};
   appState.absensi_kelas[kelasId][monthKey][dateStr] = payload;
 
   if (isFirebaseConnected && db) {
-    db.ref(`absensi_kelas/${kelasId}/${monthKey}/${dateStr}`).set(payload)
-      .then(() => {
-        document.getElementById("input-last-saved").textContent = `Tersimpan real-time ke Firebase pukul ${nowTime}`;
-        showToast("Absensi berhasil disimpan ke Firebase!");
-      })
-      .catch(err => showToast("Gagal menyimpan ke Firebase: " + err.message));
+    try {
+      await db.ref(`absensi_kelas/${kelasId}/${monthKey}/${dateStr}`).set(payload);
+      document.getElementById("input-last-saved").textContent = `Tersimpan real-time ke Firebase pukul ${nowTime}`;
+      showToast("Absensi berhasil disimpan ke Firebase!");
+    } catch (err) {
+      console.error("Detail error simpan absensi:", err);
+      saveLocalFallbackData();
+      showToast("Gagal simpan ke Firebase: " + err.message);
+    }
   } else {
     saveLocalFallbackData();
     document.getElementById("input-last-saved").textContent = `Tersimpan lokal pukul ${nowTime}`;
@@ -907,20 +923,32 @@ function printOfficialRecap() {
 // ============================================================================
 async function renderStudentManagement() {
   const kelasId = document.getElementById("siswa-class-select").value;
+  if (!kelasId) return;
+
   if (isFirebaseConnected && db) {
-    const snap = await db.ref(`siswa_kelas/${kelasId}`).once("value");
-    if (snap.exists()) {
-      appState.siswa_kelas[kelasId] = snap.val();
-    } else {
-      ensureClassExists(kelasId);
+    try {
+      const snap = await db.ref(`siswa_kelas/${kelasId}`).once("value");
+      appState.siswa_kelas[kelasId] = snap.val() || {};
+    } catch (err) {
+      console.error("Gagal memuat siswa dari Firebase:", err);
+      showToast("Gagal membaca data siswa: " + err.message);
     }
   } else {
     ensureClassExists(kelasId);
+    saveLocalFallbackData();
   }
 
-  const list = Object.values(appState.siswa_kelas[kelasId] || {}).sort((a, b) => (a.nama || "").localeCompare(b.nama || ""));
+  const list = Object.values(appState.siswa_kelas[kelasId] || {})
+    .filter(s => s && s.nama)
+    .sort((a, b) => String(a.nama).localeCompare(String(b.nama)));
+
   const tbody = document.getElementById("siswa-table-body");
   tbody.innerHTML = "";
+
+  if (list.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" class="px-4 py-6 text-center text-slate-400">Belum ada data siswa di kelas ini.</td></tr>`;
+    return;
+  }
 
   list.forEach((s, idx) => {
     tbody.innerHTML += `
@@ -929,38 +957,52 @@ async function renderStudentManagement() {
         <td class="px-4 py-2.5 font-mono text-xs">${s.nis}</td>
         <td class="px-4 py-2.5 font-mono text-xs">${s.nisn || "-"}</td>
         <td class="px-4 py-2.5 font-semibold">${s.nama}</td>
-        <td class="px-4 py-2.5 text-center">${s.jk}</td>
+        <td class="px-4 py-2.5 text-center">${s.jk || "L"}</td>
         <td class="px-4 py-2.5 text-center">
-          <button onclick="deleteStudent('${kelasId}', '${s.nis}')" class="text-rose-600 hover:underline text-xs font-semibold">Hapus</button>
+          <button type="button" onclick="deleteStudent('${kelasId}', '${s.nis}')" class="text-rose-600 hover:underline text-xs font-semibold">Hapus</button>
         </td>
       </tr>
     `;
   });
 }
 
-function addSingleStudent(e) {
+async function addSingleStudent(e) {
   e.preventDefault();
   const kelasId = document.getElementById("siswa-class-select").value;
-  const nis = document.getElementById("new-siswa-nis").value.trim();
+  const rawNis = document.getElementById("new-siswa-nis").value.trim();
+  const nis = rawNis.replace(/[.#$\[\]/]/g, "");
   const nisn = document.getElementById("new-siswa-nisn").value.trim();
   const nama = document.getElementById("new-siswa-nama").value.trim().toUpperCase();
   const jk = document.getElementById("new-siswa-jk").value;
 
-  if (!appState.siswa_kelas[kelasId]) appState.siswa_kelas[kelasId] = {};
-  appState.siswa_kelas[kelasId][nis] = { nis, nisn, nama, jk };
-
-  if (isFirebaseConnected && db) {
-    db.ref(`siswa_kelas/${kelasId}/${nis}`).set({ nis, nisn, nama, jk });
-  } else {
-    saveLocalFallbackData();
+  if (!kelasId || !nis || !nama) {
+    showToast("NIS dan Nama wajib diisi dengan benar.");
+    return;
   }
 
-  e.target.reset();
-  renderStudentManagement();
-  showToast(`Siswa ${nama} berhasil ditambahkan.`);
+  const studentData = { nis, nisn, nama, jk };
+  if (!appState.siswa_kelas[kelasId]) appState.siswa_kelas[kelasId] = {};
+  appState.siswa_kelas[kelasId][nis] = studentData;
+
+  if (isFirebaseConnected && db) {
+    try {
+      await db.ref(`siswa_kelas/${kelasId}/${nis}`).set(studentData);
+      e.target.reset();
+      await renderStudentManagement();
+      showToast(`Siswa ${nama} berhasil disimpan ke Firebase.`);
+    } catch (err) {
+      console.error("Error simpan siswa ke Firebase:", err);
+      showToast("Gagal simpan ke Firebase (cek Rules): " + err.message);
+    }
+  } else {
+    saveLocalFallbackData();
+    e.target.reset();
+    await renderStudentManagement();
+    showToast(`Siswa ${nama} berhasil ditambahkan (Mode Lokal).`);
+  }
 }
 
-function importBulkStudents() {
+async function importBulkStudents() {
   const kelasId = document.getElementById("siswa-class-select").value;
   const raw = document.getElementById("bulk-siswa-csv").value.trim();
   if (!raw) return;
@@ -972,32 +1014,45 @@ function importBulkStudents() {
   lines.forEach(line => {
     const cols = line.split(",").map(c => c.trim());
     if (cols.length >= 3 && cols[0] && cols[2]) {
-      const nis = cols[0];
+      const nis = cols[0].replace(/[.#$\[\]/]/g, "");
+      if (!nis) return;
       appState.siswa_kelas[kelasId][nis] = {
         nis: nis,
         nisn: cols[1] || "",
         nama: cols[2].toUpperCase(),
-        jk: (cols[3] || "L").toUpperCase()
+        jk: (cols[3] || "L").toUpperCase() === "P" ? "P" : "L"
       };
       count++;
     }
   });
 
   if (isFirebaseConnected && db) {
-    db.ref(`siswa_kelas/${kelasId}`).set(appState.siswa_kelas[kelasId]);
+    try {
+      await db.ref(`siswa_kelas/${kelasId}`).set(appState.siswa_kelas[kelasId]);
+      document.getElementById("bulk-siswa-csv").value = "";
+      await renderStudentManagement();
+      showToast(`${count} siswa berhasil diimpor ke Firebase.`);
+    } catch (err) {
+      showToast("Gagal impor ke Firebase: " + err.message);
+    }
   } else {
     saveLocalFallbackData();
+    document.getElementById("bulk-siswa-csv").value = "";
+    await renderStudentManagement();
+    showToast(`${count} siswa berhasil diimpor ke kelas.`);
   }
-
-  document.getElementById("bulk-siswa-csv").value = "";
-  renderStudentManagement();
-  showToast(`${count} siswa berhasil diimpor ke kelas.`);
 }
 
-function deleteStudent(kelasId, nis) {
-  delete appState.siswa_kelas[kelasId][nis];
+async function deleteStudent(kelasId, nis) {
+  if (appState.siswa_kelas[kelasId]) {
+    delete appState.siswa_kelas[kelasId][nis];
+  }
   if (isFirebaseConnected && db) {
-    db.ref(`siswa_kelas/${kelasId}/${nis}`).remove();
+    try {
+      await db.ref(`siswa_kelas/${kelasId}/${nis}`).remove();
+    } catch (err) {
+      showToast("Gagal menghapus dari Firebase: " + err.message);
+    }
   } else {
     saveLocalFallbackData();
   }
