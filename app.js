@@ -920,7 +920,7 @@ function printOfficialRecap() {
 }
 
 // ============================================================================
-// 8. MANAJEMEN SISWA & PENGATURAN ADMIN
+// 8. MANAJEMEN SISWA & PENGATURAN ADMIN (KELAS, LOGO, FIREBASE)
 // ============================================================================
 async function renderStudentManagement() {
   const kelasId = document.getElementById("siswa-class-select").value;
@@ -1061,6 +1061,97 @@ async function deleteStudent(kelasId, nis) {
   showToast("Data siswa dihapus.");
 }
 
+async function addNewClass(e) {
+  e.preventDefault();
+  const rawId = document.getElementById("new-class-id").value.trim();
+  const kelasId = rawId.replace(/[.#$\[\]/]/g, "");
+  const namaKelas = document.getElementById("new-class-name").value.trim() || kelasId;
+  const waliKelas = document.getElementById("new-class-wali").value.trim() || `Wali Kelas ${namaKelas}, S.Pd.`;
+  const pinSekretaris = document.getElementById("new-class-pin").value.trim();
+  const spreadsheetId = extractSpreadsheetId(document.getElementById("new-class-sheet").value.trim());
+
+  if (!kelasId || !pinSekretaris) {
+    showToast("ID Kelas dan PIN Sekretaris wajib diisi.");
+    return;
+  }
+
+  if (appState.daftar_kelas[kelasId]) {
+    showToast(`ID Kelas "${kelasId}" sudah terdaftar.`);
+    return;
+  }
+
+  const newClassObj = {
+    nama_kelas: namaKelas,
+    wali_kelas: waliKelas,
+    pin_sekretaris: pinSekretaris,
+    spreadsheet_id: spreadsheetId
+  };
+
+  appState.daftar_kelas[kelasId] = newClassObj;
+  if (!appState.siswa_kelas[kelasId]) {
+    appState.siswa_kelas[kelasId] = {};
+  }
+
+  if (isFirebaseConnected && db) {
+    try {
+      await db.ref(`daftar_kelas/${kelasId}`).set(newClassObj);
+      await db.ref(`siswa_kelas/${kelasId}`).set(appState.siswa_kelas[kelasId]);
+      e.target.reset();
+      populateAllClassDropdowns();
+      renderAdminSettings();
+      showToast(`Kelas ${namaKelas} berhasil ditambahkan ke Firebase.`);
+    } catch (err) {
+      console.error("Gagal menambah kelas ke Firebase:", err);
+      showToast("Gagal menambah kelas: " + err.message);
+    }
+  } else {
+    saveLocalFallbackData();
+    e.target.reset();
+    populateAllClassDropdowns();
+    renderAdminSettings();
+    showToast(`Kelas ${namaKelas} berhasil ditambahkan (Mode Demo Lokal).`);
+  }
+}
+
+async function deleteClassItem(kelasId) {
+  if (!kelasId) return;
+  const namaKelas = appState.daftar_kelas[kelasId]?.nama_kelas || kelasId;
+
+  const totalKelas = Object.keys(appState.daftar_kelas).length;
+  if (totalKelas <= 1) {
+    showToast("Minimal harus tersisa 1 kelas di dalam sistem.");
+    return;
+  }
+
+  const yakin = confirm(`Hapus kelas "${namaKelas}" (${kelasId}) beserta data siswa & absensinya? Tindakan ini tidak bisa dibatalkan.`);
+  if (!yakin) return;
+
+  delete appState.daftar_kelas[kelasId];
+  delete appState.siswa_kelas[kelasId];
+  delete appState.absensi_kelas[kelasId];
+
+  if (isFirebaseConnected && db) {
+    try {
+      await Promise.all([
+        db.ref(`daftar_kelas/${kelasId}`).remove(),
+        db.ref(`siswa_kelas/${kelasId}`).remove(),
+        db.ref(`absensi_kelas/${kelasId}`).remove()
+      ]);
+      populateAllClassDropdowns();
+      renderAdminSettings();
+      showToast(`Kelas ${namaKelas} berhasil dihapus dari Firebase.`);
+    } catch (err) {
+      console.error("Gagal menghapus kelas di Firebase:", err);
+      showToast("Gagal menghapus kelas: " + err.message);
+    }
+  } else {
+    saveLocalFallbackData();
+    populateAllClassDropdowns();
+    renderAdminSettings();
+    showToast(`Kelas ${namaKelas} dihapus (Mode Demo Lokal).`);
+  }
+}
+
 function renderAdminSettings() {
   const cfg = appState.config_sekolah;
   document.getElementById("set-kop-instansi").value = cfg.kop_instansi || "";
@@ -1095,6 +1186,11 @@ function renderAdminSettings() {
         <td class="px-3 py-2"><input type="text" class="cfg-pin border border-slate-300 rounded px-2 py-1 w-full font-mono" value="${kData.pin_sekretaris}" /></td>
         <td class="px-3 py-2"><input type="text" class="cfg-sheet border border-slate-300 rounded px-2 py-1 w-full font-mono" placeholder="ID atau URL Google Spreadsheet..." value="${kData.spreadsheet_id || ""}" /></td>
         <td class="px-3 py-2 text-center">${sheetLink}</td>
+        <td class="px-3 py-2 text-center">
+          <button type="button" onclick="deleteClassItem('${kId}')" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold px-2.5 py-1 rounded-md transition">
+            Hapus
+          </button>
+        </td>
       </tr>
     `;
   });
