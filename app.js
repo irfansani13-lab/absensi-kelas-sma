@@ -18,18 +18,20 @@ const BULAN_ID = [
 // State Global Aplikasi
 let db = null;
 let isFirebaseConnected = false;
-let activeListeners = []; // Menyimpan referensi listener agar bisa di-unsubscribe saat ganti kelas
+let activeListeners = [];
 let currentSession = { role: "parent", kelasId: null };
 
 let appState = {
   config_sekolah: {
+    kop_instansi: "PEMERINTAH PROVINSI JAWA BARAT — DINAS PENDIDIKAN",
     nama_sekolah: "SMA NEGERI 2 SUKATANI",
     alamat: "Jl. Raya Sukatani, Kabupaten Bekasi, Jawa Barat",
     tahun_ajaran: "2026/2027",
     admin_pin: "ADMIN2026",
     kepsek_nama: "Drs. H. Ahmad Hidayat, M.Pd.",
     kepsek_nip: "19680512 199403 1 008",
-    logo_url: "https://upload.wikimedia.org/wikipedia/commons/9/9c/Logo_of_Ministry_of_Education_and_Culture_of_Republic_of_Indonesia.svg"
+    logo_url: "https://upload.wikimedia.org/wikipedia/commons/9/9c/Logo_of_Ministry_of_Education_and_Culture_of_Republic_of_Indonesia.svg",
+    logo_provinsi_url: "https://upload.wikimedia.org/wikipedia/commons/9/99/Coat_of_arms_of_West_Java.svg"
   },
   daftar_kelas: {},
   siswa_kelas: {},
@@ -37,7 +39,7 @@ let appState = {
 };
 
 // ============================================================================
-// 1. INISIALISASI DATA DEFAULT (TERMASUK X-A S.D. X-12, XI-1..XI-11, XII-1..XII-11)
+// 1. INISIALISASI DATA DEFAULT
 // ============================================================================
 function createSampleStudentsForClass(kelasId) {
   const sampleNames = [
@@ -163,7 +165,7 @@ function saveLocalFallbackData() {
 }
 
 // ============================================================================
-// 2. KONEKSI FIREBASE REALTIME DATABASE & MANAJEMEN LISTENER (HEMAT KUOTA)
+// 2. KONEKSI FIREBASE REALTIME DATABASE & MANAJEMEN LISTENER
 // ============================================================================
 function initFirebaseConnection() {
   const rawCfg = localStorage.getItem(STORAGE_KEYS.FB_CONFIG);
@@ -230,9 +232,6 @@ function clearActiveClassListeners() {
   activeListeners = [];
 }
 
-/**
- * Subscribe HANYA ke node kelas dan tanggal yang sedang dibuka.
- */
 function subscribeToClassDate(kelasId, dateStr, onUpdateCallback) {
   clearActiveClassListeners();
   if (!kelasId || !dateStr) return;
@@ -271,7 +270,7 @@ function subscribeToClassDate(kelasId, dateStr, onUpdateCallback) {
 }
 
 // ============================================================================
-// 3. MANAJEMEN SESI & ISOLASI ROLE (ORANG TUA / SEKRETARIS / ADMIN)
+// 3. MANAJEMEN SESI & ISOLASI ROLE
 // ============================================================================
 function restoreSession() {
   const savedSession = sessionStorage.getItem(STORAGE_KEYS.SESSION);
@@ -422,7 +421,7 @@ function unlockAllClassDropdowns() {
 }
 
 // ============================================================================
-// 4. PORTAL ORANG TUA (LIVE VIEW & FILTER)
+// 4. PORTAL ORANG TUA
 // ============================================================================
 function onParentSelectClass() {
   const kelasId = document.getElementById("parent-class-select").value;
@@ -511,7 +510,7 @@ function getStatusBadgeHTML(status) {
 }
 
 // ============================================================================
-// 5. DASHBOARD OPERASIONAL (SEKRETARIS & ADMIN)
+// 5. DASHBOARD OPERASIONAL
 // ============================================================================
 function refreshDashboard() {
   const dateStr = document.getElementById("dash-date").value;
@@ -595,7 +594,7 @@ function jumpToClassInput(kelasId) {
 }
 
 // ============================================================================
-// 6. INPUT ABSENSI HARIAN (SEKRETARIS KELAS & ADMIN)
+// 6. INPUT ABSENSI HARIAN
 // ============================================================================
 function loadInputAttendanceForm() {
   const kelasId = currentSession.role === "sekretaris"
@@ -721,7 +720,7 @@ async function saveAttendanceBatch() {
 }
 
 // ============================================================================
-// 7. REKAP MATRIKS BULANAN (1-31 + S/I/A), EKSPOR CSV & PRINT PDF RESMI
+// 7. REKAP MATRIKS BULANAN, EKSPOR CSV & PRINT PDF RESMI
 // ============================================================================
 async function renderMonthlyRecap() {
   const kelasId = currentSession.role === "sekretaris"
@@ -863,7 +862,9 @@ function printOfficialRecap() {
   const cfg = appState.config_sekolah;
   const kInfo = appState.daftar_kelas[kelasId] || { nama_kelas: kelasId, wali_kelas: "-" };
 
-  document.getElementById("print-logo").src = cfg.logo_url;
+  document.getElementById("print-logo-provinsi").src = cfg.logo_provinsi_url || "";
+  document.getElementById("print-logo-sekolah").src = cfg.logo_url || "";
+  document.getElementById("print-kop-instansi").textContent = cfg.kop_instansi || "PEMERINTAH PROVINSI — DINAS PENDIDIKAN";
   document.getElementById("print-school-name").textContent = cfg.nama_sekolah;
   document.getElementById("print-school-address").textContent = cfg.alamat;
   document.getElementById("print-academic-year").textContent = `TAHUN PELAJARAN ${cfg.tahun_ajaran}`;
@@ -919,7 +920,7 @@ function printOfficialRecap() {
 }
 
 // ============================================================================
-// 8. MANAJEMEN SISWA & PENGATURAN ADMIN (34 KELAS + FIREBASE)
+// 8. MANAJEMEN SISWA & PENGATURAN ADMIN
 // ============================================================================
 async function renderStudentManagement() {
   const kelasId = document.getElementById("siswa-class-select").value;
@@ -1062,12 +1063,13 @@ async function deleteStudent(kelasId, nis) {
 
 function renderAdminSettings() {
   const cfg = appState.config_sekolah;
-  document.getElementById("set-nama-sekolah").value = cfg.nama_sekolah;
-  document.getElementById("set-alamat-sekolah").value = cfg.alamat;
-  document.getElementById("set-tahun-ajaran").value = cfg.tahun_ajaran;
-  document.getElementById("set-admin-pin").value = cfg.admin_pin;
-  document.getElementById("set-kepsek-nama").value = cfg.kepsek_nama;
-  document.getElementById("set-kepsek-nip").value = cfg.kepsek_nip;
+  document.getElementById("set-kop-instansi").value = cfg.kop_instansi || "";
+  document.getElementById("set-nama-sekolah").value = cfg.nama_sekolah || "";
+  document.getElementById("set-alamat-sekolah").value = cfg.alamat || "";
+  document.getElementById("set-tahun-ajaran").value = cfg.tahun_ajaran || "";
+  document.getElementById("set-admin-pin").value = cfg.admin_pin || "";
+  document.getElementById("set-kepsek-nama").value = cfg.kepsek_nama || "";
+  document.getElementById("set-kepsek-nip").value = cfg.kepsek_nip || "";
 
   const fbRaw = localStorage.getItem(STORAGE_KEYS.FB_CONFIG);
   if (fbRaw) {
@@ -1098,19 +1100,31 @@ function renderAdminSettings() {
   });
 }
 
-function handleLogoUpload(e) {
+function handleSchoolLogoUpload(e) {
   const file = e.target.files[0];
   if (!file) return;
   const reader = new FileReader();
   reader.onload = ev => {
     appState.config_sekolah.logo_url = ev.target.result;
     applySchoolBranding();
-    showToast("Logo sekolah dimuat. Klik Simpan Identitas Sekolah.");
+    showToast("Logo sekolah dimuat. Klik Simpan Identitas & Logo.");
+  };
+  reader.readAsDataURL(file);
+}
+
+function handleProvinceLogoUpload(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    appState.config_sekolah.logo_provinsi_url = ev.target.result;
+    showToast("Logo provinsi dimuat. Klik Simpan Identitas & Logo.");
   };
   reader.readAsDataURL(file);
 }
 
 function saveSchoolConfig() {
+  appState.config_sekolah.kop_instansi = document.getElementById("set-kop-instansi").value.trim();
   appState.config_sekolah.nama_sekolah = document.getElementById("set-nama-sekolah").value.trim();
   appState.config_sekolah.alamat = document.getElementById("set-alamat-sekolah").value.trim();
   appState.config_sekolah.tahun_ajaran = document.getElementById("set-tahun-ajaran").value.trim();
@@ -1124,7 +1138,7 @@ function saveSchoolConfig() {
     saveLocalFallbackData();
   }
   applySchoolBranding();
-  showToast("Identitas sekolah berhasil disimpan.");
+  showToast("Identitas, kop & logo berhasil disimpan.");
 }
 
 function saveFirebaseConfig() {
@@ -1186,7 +1200,9 @@ function applySchoolBranding() {
   const cfg = appState.config_sekolah;
   document.getElementById("nav-school-name").textContent = cfg.nama_sekolah;
   document.getElementById("nav-academic-year").textContent = `Tahun Pelajaran ${cfg.tahun_ajaran}`;
-  document.getElementById("nav-logo").src = cfg.logo_url;
+  if (cfg.logo_url) {
+    document.getElementById("nav-logo").src = cfg.logo_url;
+  }
 }
 
 function populateAllClassDropdowns() {
