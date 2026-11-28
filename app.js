@@ -797,6 +797,7 @@ async function renderMonthlyRecap() {
       if (val === "S") color = "bg-amber-100 text-amber-900 font-bold";
       else if (val === "I") color = "bg-sky-100 text-sky-900 font-bold";
       else if (val === "A") color = "bg-rose-100 text-rose-900 font-bold";
+      else if (val === "•") color = "text-emerald-700 font-bold";
       return `<td class="border border-slate-300 text-center py-1 ${color}">${val}</td>`;
     }).join("");
 
@@ -860,8 +861,7 @@ function exportMonthlyCSV() {
   ];
 
   matrix.rows.forEach((r, idx) => {
-    const cleanDays = r.days.map(v => (v === "•" ? "H" : v));
-    const line = [idx + 1, `"${r.nis}"`, `"${r.nama}"`, ...cleanDays, r.totalS, r.totalI, r.totalA];
+    const line = [idx + 1, `"${r.nis}"`, `"${r.nama}"`, ...r.days, r.totalS, r.totalI, r.totalA];
     csvLines.push(line.join(","));
   });
 
@@ -926,7 +926,7 @@ function printOfficialRecap() {
   `;
 
   matrix.rows.forEach((r, idx) => {
-    const cells = r.days.map(v => `<td>${v === "•" ? "" : v}</td>`).join("");
+    const cells = r.days.map(v => `<td>${v}</td>`).join("");
     tableHTML += `
       <tr>
         <td>${idx + 1}</td>
