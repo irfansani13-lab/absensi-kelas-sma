@@ -293,7 +293,9 @@
           </div>
         </div>
 
-        <div class="mt-4 overflow-x-auto border border-slate-300 rounded-lg">
+        <div id="rekap-wali-summary" class="mt-3 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2 flex flex-wrap items-center justify-between gap-2"></div>
+
+        <div class="mt-3 overflow-x-auto border border-slate-300 rounded-lg">
           <table id="rekap-preview-table" class="w-full text-xs border-collapse"></table>
         </div>
       </div>
@@ -434,7 +436,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-3 mb-4">
           <div>
             <h3 class="font-bold text-lg text-slate-900">Konfigurasi Kelas, PIN Sekretaris & Google Sheets</h3>
-            <p class="text-xs text-slate-500">Tambah/hapus rombel kelas, atur PIN sekretaris, dan hubungkan Spreadsheet per kelas.</p>
+            <p class="text-xs text-slate-500">Tambah/hapus rombel kelas, atur Wali Kelas & NIP Wali Kelas, PIN sekretaris, dan hubungkan Spreadsheet per kelas.</p>
           </div>
           <button type="button" onclick="saveAllClassesConfig()" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm px-4 py-2 rounded-lg">
             Simpan Semua Perubahan Kelas
@@ -451,13 +453,17 @@
             <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nama Kelas</label>
             <input type="text" id="new-class-name" required placeholder="Contoh: X-C" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold" />
           </div>
-          <div class="sm:col-span-3">
+          <div class="sm:col-span-2">
             <label class="block text-[11px] font-semibold text-slate-600 mb-1">Wali Kelas</label>
             <input type="text" id="new-class-wali" placeholder="Nama Wali Kelas, S.Pd." class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs" />
           </div>
           <div class="sm:col-span-2">
-            <label class="block text-[11px] font-semibold text-slate-600 mb-1">PIN Sekretaris</label>
-            <input type="text" id="new-class-pin" required placeholder="1003" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono" />
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">NIP Wali Kelas</label>
+            <input type="text" id="new-class-wali-nip" placeholder="19850101..." class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono" />
+          </div>
+          <div class="sm:col-span-1">
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">PIN Sek.</label>
+            <input type="text" id="new-class-pin" required placeholder="1003" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono" />
           </div>
           <div class="sm:col-span-2">
             <label class="block text-[11px] font-semibold text-slate-600 mb-1">ID / URL Sheets</label>
@@ -475,12 +481,13 @@
             <thead class="bg-slate-100 text-slate-700 uppercase font-bold sticky top-0 border-b border-slate-200">
               <tr>
                 <th class="px-3 py-3 w-12">No</th>
-                <th class="px-3 py-3 w-28">ID Kelas</th>
-                <th class="px-3 py-3 w-32">Nama Kelas</th>
-                <th class="px-3 py-3 w-48">Wali Kelas</th>
-                <th class="px-3 py-3 w-28">PIN Sekretaris</th>
+                <th class="px-3 py-3 w-24">ID Kelas</th>
+                <th class="px-3 py-3 w-28">Nama Kelas</th>
+                <th class="px-3 py-3 w-44">Wali Kelas</th>
+                <th class="px-3 py-3 w-36">NIP Wali Kelas</th>
+                <th class="px-3 py-3 w-24">PIN Sekretaris</th>
                 <th class="px-3 py-3">Spreadsheet ID / URL Google Sheets</th>
-                <th class="px-3 py-3 w-24 text-center">Arsip</th>
+                <th class="px-3 py-3 w-20 text-center">Arsip</th>
                 <th class="px-3 py-3 w-20 text-center">Aksi</th>
               </tr>
             </thead>
@@ -529,7 +536,7 @@
         <div>Wali Kelas <span id="print-wali-class"></span></div>
         <div style="height:52px;"></div>
         <div id="print-wali-name" style="font-weight:bold; text-decoration:underline;">Nama Wali Kelas</div>
-        <div>NIP. ........................................</div>
+        <div id="print-wali-nip">NIP. ........................................</div>
       </div>
     </div>
   </section>
