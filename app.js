@@ -874,11 +874,29 @@ function exportMonthlyCSV() {
   URL.revokeObjectURL(url);
 }
 
-function printOfficialRecap() {
+async function printOfficialRecap() {
   const kelasId = currentSession.role === "sekretaris"
     ? currentSession.kelasId
     : document.getElementById("rekap-class-select").value;
   const monthKey = document.getElementById("rekap-month-select").value;
+  if (!kelasId || !monthKey) return;
+
+  if (isFirebaseConnected && db) {
+    try {
+      const [siswaSnap, absenSnap] = await Promise.all([
+        db.ref(`siswa_kelas/${kelasId}`).once("value"),
+        db.ref(`absensi_kelas/${kelasId}/${monthKey}`).once("value")
+      ]);
+      if (siswaSnap.exists()) {
+        appState.siswa_kelas[kelasId] = siswaSnap.val();
+      }
+      if (!appState.absensi_kelas[kelasId]) appState.absensi_kelas[kelasId] = {};
+      appState.absensi_kelas[kelasId][monthKey] = absenSnap.val() || {};
+    } catch (err) {
+      console.error("Gagal menyegarkan data rekap sebelum cetak:", err);
+    }
+  }
+
   const [yearStr, monthStr] = monthKey.split("-");
   const bulanNama = `${BULAN_ID[parseInt(monthStr, 10) - 1]} ${yearStr}`;
 
@@ -926,7 +944,13 @@ function printOfficialRecap() {
   `;
 
   matrix.rows.forEach((r, idx) => {
-    const cells = r.days.map(v => `<td>${v}</td>`).join("");
+    const cells = r.days.map(v => {
+      if (v === "•") {
+        return `<td><span style="font-family: Arial, Helvetica, sans-serif; font-weight: bold; font-size: 11pt; line-height: 1;">•</span></td>`;
+      }
+      return `<td>${v}</td>`;
+    }).join("");
+
     tableHTML += `
       <tr>
         <td>${idx + 1}</td>
