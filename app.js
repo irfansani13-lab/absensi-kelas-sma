@@ -98,6 +98,7 @@ function generateInitial34Classes() {
     kelasObj[item.id] = {
       nama_kelas: item.nama,
       wali_kelas: `Wali Kelas ${item.nama}, S.Pd.`,
+      nip_wali_kelas: "",
       pin_sekretaris: item.pin,
       spreadsheet_id: ""
     };
@@ -113,6 +114,7 @@ function ensureClassExists(kelasId) {
     appState.daftar_kelas[kelasId] = {
       nama_kelas: kelasId,
       wali_kelas: `Wali Kelas ${kelasId}, S.Pd.`,
+      nip_wali_kelas: "",
       pin_sekretaris: "1001",
       spreadsheet_id: ""
     };
@@ -151,6 +153,7 @@ function loadLocalFallbackData() {
     appState.daftar_kelas["X-A"] = {
       nama_kelas: "X-A",
       wali_kelas: "Wali Kelas X-A, S.Pd.",
+      nip_wali_kelas: "",
       pin_sekretaris: "1001",
       spreadsheet_id: ""
     };
@@ -196,13 +199,17 @@ function initFirebaseConnection() {
     });
 
     db.ref("daftar_kelas").on("value", snap => {
-      if (snap.exists()) {
-        appState.daftar_kelas = snap.val();
-        populateAllClassDropdowns();
-        if (currentSession.role === "parent") {
-          onParentSelectClass();
-        } else if (currentSession.role === "admin") {
-          refreshDashboard();
+      appState.daftar_kelas = snap.exists() ? (snap.val() || {}) : {};
+      populateAllClassDropdowns();
+      if (currentSession.role === "parent") {
+        onParentSelectClass();
+      } else if (currentSession.role === "admin") {
+        refreshDashboard();
+        if (!document.getElementById("view-setting").classList.contains("hidden")) {
+          renderAdminSettings();
+        }
+        if (!document.getElementById("view-rekap").classList.contains("hidden")) {
+          renderMonthlyRecap();
         }
       }
     });
@@ -494,8 +501,9 @@ function renderParentTable() {
   }
 
   const kelasInfo = appState.daftar_kelas[kelasId];
+  const nipTxt = kelasInfo?.nip_wali_kelas ? ` (NIP. ${kelasInfo.nip_wali_kelas})` : "";
   document.getElementById("parent-wali-info").textContent = kelasInfo
-    ? `Wali Kelas ${kelasInfo.nama_kelas}: ${kelasInfo.wali_kelas}`
+    ? `Wali Kelas ${kelasInfo.nama_kelas}: ${kelasInfo.wali_kelas}${nipTxt}`
     : "";
 }
 
@@ -745,6 +753,17 @@ async function renderMonthlyRecap() {
     ensureClassExists(kelasId);
   }
 
+  const kInfo = appState.daftar_kelas[kelasId] || {};
+  const waliNama = kInfo.wali_kelas || "-";
+  const waliNip = kInfo.nip_wali_kelas ? `NIP. ${kInfo.nip_wali_kelas}` : "NIP. Belum diatur";
+  const summaryEl = document.getElementById("rekap-wali-summary");
+  if (summaryEl) {
+    summaryEl.innerHTML = `
+      <div><span class="font-semibold text-slate-800">Wali Kelas:</span> ${waliNama}</div>
+      <div><span class="font-semibold text-slate-800">NIP Wali Kelas:</span> <span class="font-mono">${waliNip}</span></div>
+    `;
+  }
+
   const matrix = buildMonthlyMatrixData(kelasId, monthKey);
   const table = document.getElementById("rekap-preview-table");
 
@@ -827,12 +846,16 @@ function exportMonthlyCSV() {
     ? currentSession.kelasId
     : document.getElementById("rekap-class-select").value;
   const monthKey = document.getElementById("rekap-month-select").value;
-  const kelasNama = appState.daftar_kelas[kelasId]?.nama_kelas || kelasId;
+  const kInfo = appState.daftar_kelas[kelasId] || {};
+  const kelasNama = kInfo.nama_kelas || kelasId;
+  const waliNama = kInfo.wali_kelas || "-";
+  const waliNip = kInfo.nip_wali_kelas || "-";
   const matrix = buildMonthlyMatrixData(kelasId, monthKey);
 
   const headers = ["NO", "NIS", "NAMA", ...Array.from({ length: 31 }, (_, i) => String(i + 1)), "S", "I", "A"];
   const csvLines = [
     `"DAFTAR HADIR PESERTA DIDIK - KELAS ${kelasNama} - PERIODE ${monthKey}"`,
+    `"WALI KELAS : ${waliNama} (NIP. ${waliNip})"`,
     headers.join(",")
   ];
 
@@ -860,7 +883,7 @@ function printOfficialRecap() {
   const bulanNama = `${BULAN_ID[parseInt(monthStr, 10) - 1]} ${yearStr}`;
 
   const cfg = appState.config_sekolah;
-  const kInfo = appState.daftar_kelas[kelasId] || { nama_kelas: kelasId, wali_kelas: "-" };
+  const kInfo = appState.daftar_kelas[kelasId] || { nama_kelas: kelasId, wali_kelas: "-", nip_wali_kelas: "" };
 
   document.getElementById("print-logo-provinsi").src = cfg.logo_provinsi_url || "";
   document.getElementById("print-logo-sekolah").src = cfg.logo_url || "";
@@ -874,6 +897,9 @@ function printOfficialRecap() {
   document.getElementById("print-kepsek-nip").textContent = `NIP. ${cfg.kepsek_nip}`;
   document.getElementById("print-wali-class").textContent = kInfo.nama_kelas;
   document.getElementById("print-wali-name").textContent = kInfo.wali_kelas;
+  document.getElementById("print-wali-nip").textContent = kInfo.nip_wali_kelas
+    ? `NIP. ${kInfo.nip_wali_kelas}`
+    : "NIP. ........................................";
   document.getElementById("print-sign-date").textContent = `Bekasi, Akhir ${bulanNama}`;
 
   const matrix = buildMonthlyMatrixData(kelasId, monthKey);
@@ -999,7 +1025,7 @@ async function addSingleStudent(e) {
     saveLocalFallbackData();
     e.target.reset();
     await renderStudentManagement();
-    showToast(`Siswa ${nama} berhasil ditambahkan (Mode Lokal).`);
+    showToast(`Siswa ${nama} berhasil ditambahkan (Mode Demo Lokal).`);
   }
 }
 
@@ -1067,6 +1093,7 @@ async function addNewClass(e) {
   const kelasId = rawId.replace(/[.#$\[\]/]/g, "");
   const namaKelas = document.getElementById("new-class-name").value.trim() || kelasId;
   const waliKelas = document.getElementById("new-class-wali").value.trim() || `Wali Kelas ${namaKelas}, S.Pd.`;
+  const nipWaliKelas = document.getElementById("new-class-wali-nip").value.trim();
   const pinSekretaris = document.getElementById("new-class-pin").value.trim();
   const spreadsheetId = extractSpreadsheetId(document.getElementById("new-class-sheet").value.trim());
 
@@ -1083,6 +1110,7 @@ async function addNewClass(e) {
   const newClassObj = {
     nama_kelas: namaKelas,
     wali_kelas: waliKelas,
+    nip_wali_kelas: nipWaliKelas,
     pin_sekretaris: pinSekretaris,
     spreadsheet_id: spreadsheetId
   };
@@ -1095,7 +1123,6 @@ async function addNewClass(e) {
   if (isFirebaseConnected && db) {
     try {
       await db.ref(`daftar_kelas/${kelasId}`).set(newClassObj);
-      await db.ref(`siswa_kelas/${kelasId}`).set(appState.siswa_kelas[kelasId]);
       e.target.reset();
       populateAllClassDropdowns();
       renderAdminSettings();
@@ -1126,10 +1153,6 @@ async function deleteClassItem(kelasId) {
   const yakin = confirm(`Hapus kelas "${namaKelas}" (${kelasId}) beserta data siswa & absensinya? Tindakan ini tidak bisa dibatalkan.`);
   if (!yakin) return;
 
-  delete appState.daftar_kelas[kelasId];
-  delete appState.siswa_kelas[kelasId];
-  delete appState.absensi_kelas[kelasId];
-
   if (isFirebaseConnected && db) {
     try {
       await Promise.all([
@@ -1137,6 +1160,9 @@ async function deleteClassItem(kelasId) {
         db.ref(`siswa_kelas/${kelasId}`).remove(),
         db.ref(`absensi_kelas/${kelasId}`).remove()
       ]);
+      delete appState.daftar_kelas[kelasId];
+      delete appState.siswa_kelas[kelasId];
+      delete appState.absensi_kelas[kelasId];
       populateAllClassDropdowns();
       renderAdminSettings();
       showToast(`Kelas ${namaKelas} berhasil dihapus dari Firebase.`);
@@ -1145,6 +1171,9 @@ async function deleteClassItem(kelasId) {
       showToast("Gagal menghapus kelas: " + err.message);
     }
   } else {
+    delete appState.daftar_kelas[kelasId];
+    delete appState.siswa_kelas[kelasId];
+    delete appState.absensi_kelas[kelasId];
     saveLocalFallbackData();
     populateAllClassDropdowns();
     renderAdminSettings();
@@ -1173,6 +1202,7 @@ function renderAdminSettings() {
   const tbody = document.getElementById("setting-classes-body");
   tbody.innerHTML = "";
   Object.entries(appState.daftar_kelas).forEach(([kId, kData], idx) => {
+    const safeId = String(kId).replace(/'/g, "\\'");
     const sheetLink = kData.spreadsheet_id
       ? `<a href="https://docs.google.com/spreadsheets/d/${extractSpreadsheetId(kData.spreadsheet_id)}" target="_blank" class="text-emerald-700 font-bold hover:underline">Buka Sheets ↗</a>`
       : `<span class="text-slate-400">Belum diatur</span>`;
@@ -1181,13 +1211,14 @@ function renderAdminSettings() {
       <tr class="hover:bg-slate-50" data-kelas-id="${kId}">
         <td class="px-3 py-2 text-slate-500">${idx + 1}</td>
         <td class="px-3 py-2 font-mono font-bold text-slate-700">${kId}</td>
-        <td class="px-3 py-2"><input type="text" class="cfg-nama border border-slate-300 rounded px-2 py-1 w-full font-semibold" value="${kData.nama_kelas}" /></td>
-        <td class="px-3 py-2"><input type="text" class="cfg-wali border border-slate-300 rounded px-2 py-1 w-full" value="${kData.wali_kelas}" /></td>
-        <td class="px-3 py-2"><input type="text" class="cfg-pin border border-slate-300 rounded px-2 py-1 w-full font-mono" value="${kData.pin_sekretaris}" /></td>
+        <td class="px-3 py-2"><input type="text" class="cfg-nama border border-slate-300 rounded px-2 py-1 w-full font-semibold" value="${kData.nama_kelas || ""}" /></td>
+        <td class="px-3 py-2"><input type="text" class="cfg-wali border border-slate-300 rounded px-2 py-1 w-full" value="${kData.wali_kelas || ""}" /></td>
+        <td class="px-3 py-2"><input type="text" class="cfg-wali-nip border border-slate-300 rounded px-2 py-1 w-full font-mono" placeholder="NIP Wali Kelas..." value="${kData.nip_wali_kelas || ""}" /></td>
+        <td class="px-3 py-2"><input type="text" class="cfg-pin border border-slate-300 rounded px-2 py-1 w-full font-mono" value="${kData.pin_sekretaris || ""}" /></td>
         <td class="px-3 py-2"><input type="text" class="cfg-sheet border border-slate-300 rounded px-2 py-1 w-full font-mono" placeholder="ID atau URL Google Spreadsheet..." value="${kData.spreadsheet_id || ""}" /></td>
         <td class="px-3 py-2 text-center">${sheetLink}</td>
         <td class="px-3 py-2 text-center">
-          <button type="button" onclick="deleteClassItem('${kId}')" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold px-2.5 py-1 rounded-md transition">
+          <button type="button" onclick="deleteClassItem('${safeId}')" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold px-2.5 py-1 rounded-md transition">
             Hapus
           </button>
         </td>
@@ -1268,6 +1299,7 @@ function saveAllClassesConfig() {
     appState.daftar_kelas[kId] = {
       nama_kelas: row.querySelector(".cfg-nama").value.trim(),
       wali_kelas: row.querySelector(".cfg-wali").value.trim(),
+      nip_wali_kelas: row.querySelector(".cfg-wali-nip").value.trim(),
       pin_sekretaris: row.querySelector(".cfg-pin").value.trim(),
       spreadsheet_id: extractSpreadsheetId(row.querySelector(".cfg-sheet").value.trim())
     };
@@ -1280,7 +1312,7 @@ function saveAllClassesConfig() {
   }
   populateAllClassDropdowns();
   renderAdminSettings();
-  showToast("Konfigurasi kelas & Spreadsheet ID tersimpan!");
+  showToast("Konfigurasi kelas, NIP wali kelas & Spreadsheet ID tersimpan!");
 }
 
 function extractSpreadsheetId(input) {
@@ -1320,6 +1352,8 @@ function populateAllClassDropdowns() {
       el.value = prevVal;
     } else if (appState.daftar_kelas["X-A"]) {
       el.value = "X-A";
+    } else if (entries.length > 0) {
+      el.value = entries[0][0];
     }
   });
 }
